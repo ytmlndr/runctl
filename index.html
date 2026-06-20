@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<title>runctl :: training plan executor</title>
+<link rel="icon" href='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="%230d1117"/><text x="50%" y="55%" font-family="monospace" font-size="32" fill="%2358a6ff" text-anchor="middle" dominant-baseline="middle">$_</text></svg>'>
+<link rel="apple-touch-icon" href='data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="%230d1117"/><text x="50%" y="55%" font-family="monospace" font-size="32" fill="%2358a6ff" text-anchor="middle" dominant-baseline="middle">$_</text></svg>'>
+<link rel="manifest" href='data:application/manifest+json;charset=utf-8,{"name":"runctl","short_name":"runctl","start_url":".","display":"standalone","orientation":"portrait","background_color":"%230d1117","theme_color":"%230d1117","description":"training plan executor","icons":[{"src":"data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 192 192%22><rect width=%22192%22 height=%22192%22 rx=%2224%22 fill=%22%230d1117%22/><text x=%2250%25%22 y=%2258%25%22 font-family=%22monospace%22 font-size=%2296%22 fill=%22%2358a6ff%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22>$_</text></svg>","sizes":"192x192","type":"image/svg+xml","purpose":"any maskable"},{"src":"data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 512 512%22><rect width=%22512%22 height=%22512%22 rx=%2264%22 fill=%22%230d1117%22/><text x=%2250%25%22 y=%2258%25%22 font-family=%22monospace%22 font-size=%22256%22 fill=%22%2358a6ff%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22>$_</text></svg>","sizes":"512x512","type":"image/svg+xml","purpose":"any maskable"}]}'>
+<style>
+:root {
+  --bg: #0d1117;
+  --bg-elev: #161b22;
+  --bg-elev2: #1c2128;
+  --border: #30363d;
+  --border-strong: #484f58;
+  --fg: #c9d1d9;
+  --fg-dim: #8b949e;
+  --fg-faint: #6e7681;
+  --accent: #58a6ff;
+  --accent-dim: #1f6feb;
+  --green: #3fb950;
+  --green-dim: #238636;
+  --yellow: #d29922;
+  --orange: #db6d28;
+  --red: #f85149;
+  --purple: #bc8cff;
+  --pink: #f778ba;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.45; overscroll-behavior-y: contain; }
+body { padding-bottom: env(safe-area-inset-bottom); -webkit-font-smoothing: antialiased; }
+button, input, select { font-family: inherit; font-size: inherit; color: inherit; background: none; border: none; }
+button { cursor: pointer; }
+.mono { font-family: var(--mono); }
+.app { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+
+/* Header */
+header.top {
+  position: sticky; top: 0; z-index: 10;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 14px calc(10px + env(safe-area-inset-top, 0px));
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+}
+.brand { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 13px; }
+.brand .dot { width: 8px; height: 8px; background: var(--green); border-radius: 50%; box-shadow: 0 0 8px var(--green); }
+.brand .name { color: var(--fg); font-weight: 600; }
+.brand .ver { color: var(--fg-faint); font-size: 11px; }
+.brand .sep { color: var(--fg-faint); }
+.brand .target { color: var(--accent); }
+
+/* Tabs */
+nav.tabs {
+  position: sticky; top: 0; z-index: 9;
+  display: flex; background: var(--bg); border-bottom: 1px solid var(--border);
+  overflow-x: auto; scrollbar-width: none;
+}
+nav.tabs::-webkit-scrollbar { display: none; }
+nav.tabs button {
+  flex: 0 0 auto; padding: 12px 16px; font-family: var(--mono); font-size: 12px;
+  color: var(--fg-dim); border-bottom: 2px solid transparent; white-space: nowrap;
+  text-transform: lowercase; letter-spacing: 0.3px;
+}
+nav.tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+nav.tabs button .badge {
+  display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 10px;
+  background: var(--bg-elev2); color: var(--fg-dim); font-size: 10px;
+}
+
+/* Main */
+main { flex: 1; padding: 14px; padding-bottom: 80px; }
+section.view { display: none; }
+section.view.active { display: block; }
+
+/* Cards */
+.card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+.card-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono); font-size: 12px; color: var(--fg-dim);
+  text-transform: lowercase;
+}
+.card-header .title { color: var(--fg); font-weight: 600; }
+.card-body { padding: 12px; }
+.card-body.tight { padding: 0; }
+
+/* Metrics grid */
+.metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.metric {
+  background: var(--bg-elev2); border: 1px solid var(--border); border-radius: 6px;
+  padding: 10px 12px;
+}
+.metric .label { font-family: var(--mono); font-size: 10px; color: var(--fg-faint); text-transform: uppercase; letter-spacing: 0.5px; }
+.metric .value { font-family: var(--mono); font-size: 22px; color: var(--fg); margin-top: 4px; font-weight: 600; }
+.metric .value.accent { color: var(--accent); }
+.metric .value.green { color: var(--green); }
+.metric .value.yellow { color: var(--yellow); }
+.metric .sub { font-family: var(--mono); font-size: 10px; color: var(--fg-faint); margin-top: 2px; }
+
+/* Status badges */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 12px; font-family: var(--mono); font-size: 10px;
+  text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid var(--border);
+}
+.badge::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-faint);
+}
+.badge.pending { color: var(--fg-faint); }
+.badge.pending::before { background: var(--fg-faint); }
+.badge.running { color: var(--accent); border-color: var(--accent-dim); background: rgba(31,111,235,0.1); }
+.badge.running::before { background: var(--accent); animation: pulse 1.2s infinite; }
+.badge.success { color: var(--green); border-color: var(--green-dim); background: rgba(35,134,54,0.1); }
+.badge.success::before { background: var(--green); }
+.badge.failed { color: var(--red); border-color: var(--red); background: rgba(248,81,73,0.1); }
+.badge.failed::before { background: var(--red); }
+.badge.skipped { color: var(--yellow); border-color: var(--yellow); background: rgba(210,153,34,0.1); }
+.badge.skipped::before { background: var(--yellow); }
+.badge.scheduled { color: var(--purple); border-color: var(--purple); background: rgba(188,140,255,0.1); }
+.badge.scheduled::before { background: var(--purple); }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+/* Progress bar */
+.bar { height: 6px; background: var(--bg-elev2); border-radius: 3px; overflow: hidden; position: relative; }
+.bar > .fill { height: 100%; background: var(--accent); transition: width 0.3s ease; }
+.bar.thick { height: 12px; }
+.bar > .fill.green { background: var(--green); }
+.bar > .fill.yellow { background: var(--yellow); }
+
+/* Pipeline / weeks */
+.pipeline { display: flex; flex-direction: column; gap: 12px; }
+.stage {
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 6px;
+}
+.stage-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px; border-bottom: 1px solid var(--border); cursor: pointer;
+  font-family: var(--mono); font-size: 12px;
+}
+.stage-header .left { display: flex; align-items: center; gap: 10px; }
+.stage-header .week-num { color: var(--accent); font-weight: 600; }
+.stage-header .week-label { color: var(--fg-dim); }
+.stage-header .right { display: flex; align-items: center; gap: 10px; }
+.stage-header .pct { color: var(--fg-dim); font-size: 11px; }
+.stage-header .chev { color: var(--fg-faint); transition: transform 0.2s; }
+.stage.collapsed .chev { transform: rotate(-90deg); }
+.stage.collapsed .stage-body { display: none; }
+.stage-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+.job {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px; background: var(--bg-elev2); border: 1px solid var(--border);
+  border-radius: 4px; cursor: pointer;
+}
+.job:active { background: var(--bg); }
+.job .info { flex: 1; min-width: 0; }
+.job .id { font-family: var(--mono); font-size: 10px; color: var(--fg-faint); }
+.job .title { font-size: 13px; color: var(--fg); margin-top: 2px; font-weight: 500; }
+.job .meta { font-family: var(--mono); font-size: 10px; color: var(--fg-dim); margin-top: 2px; }
+.job .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 10px 14px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg-elev2); color: var(--fg);
+  font-family: var(--mono); font-size: 12px; font-weight: 500;
+  text-transform: lowercase; letter-spacing: 0.3px;
+  min-height: 40px;
+  transition: background 0.1s;
+}
+.btn:active { background: var(--bg); }
+.btn.primary { background: var(--accent-dim); border-color: var(--accent-dim); color: #fff; }
+.btn.primary:active { background: #1a5fcc; }
+.btn.success { background: var(--green-dim); border-color: var(--green-dim); color: #fff; }
+.btn.danger { background: transparent; border-color: var(--red); color: var(--red); }
+.btn.ghost { background: transparent; }
+.btn.large { padding: 14px 18px; font-size: 14px; min-height: 52px; }
+.btn.block { width: 100%; }
+.btn:disabled { opacity: 0.4; pointer-events: none; }
+
+/* Execution screen */
+.exec-hero {
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 8px;
+  padding: 16px; margin-bottom: 12px;
+}
+.exec-phase-name {
+  font-family: var(--mono); font-size: 11px; color: var(--fg-dim);
+  text-transform: uppercase; letter-spacing: 1px;
+}
+.exec-timer {
+  font-family: var(--mono); font-size: 64px; font-weight: 700; color: var(--fg);
+  text-align: center; margin: 8px 0; letter-spacing: -2px; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.exec-timer.running { color: var(--accent); }
+.exec-timer.recovery { color: var(--green); }
+.exec-timer.warmup { color: var(--yellow); }
+.exec-timer.cooldown { color: var(--purple); }
+.exec-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.exec-stats .metric { padding: 8px; }
+.exec-stats .metric .value { font-size: 14px; }
+.exec-stats .metric .label { font-size: 9px; }
+
+.exec-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.exec-controls .btn.large { font-size: 14px; }
+.exec-controls .full { grid-column: span 2; }
+
+.exec-phases { margin-top: 12px; }
+.phase-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border-bottom: 1px solid var(--border);
+  font-family: var(--mono); font-size: 12px;
+}
+.phase-row:last-child { border-bottom: none; }
+.phase-row.active { background: rgba(31,111,235,0.08); }
+.phase-row .num { color: var(--fg-faint); width: 24px; }
+.phase-row .name { flex: 1; color: var(--fg); }
+.phase-row .dur { color: var(--fg-dim); }
+.phase-row.completed .name { color: var(--fg-dim); text-decoration: line-through; }
+.phase-row.skipped .name { color: var(--yellow); }
+
+/* History */
+.history-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px; border-bottom: 1px solid var(--border);
+  font-family: var(--mono); font-size: 12px;
+}
+.history-row:last-child { border-bottom: none; }
+.history-row .left { display: flex; flex-direction: column; gap: 2px; }
+.history-row .ts { color: var(--fg-faint); font-size: 10px; }
+.history-row .title { color: var(--fg); }
+.history-row .right { color: var(--fg-dim); text-align: right; }
+
+/* Logs */
+.logs {
+  background: #010409; border: 1px solid var(--border); border-radius: 4px;
+  padding: 8px; font-family: var(--mono); font-size: 11px; color: var(--fg);
+  max-height: 160px; overflow-y: auto;
+}
+.logs .line { white-space: nowrap; padding: 1px 0; }
+.logs .ts { color: var(--fg-faint); }
+.logs .lvl-info { color: var(--accent); }
+.logs .lvl-ok { color: var(--green); }
+.logs .lvl-warn { color: var(--yellow); }
+.logs .lvl-err { color: var(--red); }
+
+/* Achievements */
+.achievements { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.achv {
+  padding: 10px; background: var(--bg-elev2); border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.achv.locked { opacity: 0.4; }
+.achv .name { font-family: var(--mono); font-size: 12px; color: var(--fg); font-weight: 600; }
+.achv .desc { font-size: 11px; color: var(--fg-dim); margin-top: 2px; }
+.achv.unlocked { border-color: var(--green-dim); }
+.achv.unlocked .name { color: var(--green); }
+
+/* Toast */
+.toast-stack { position: fixed; left: 0; right: 0; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 100; pointer-events: none; }
+.toast {
+  background: var(--bg-elev2); border: 1px solid var(--border); border-radius: 6px;
+  padding: 10px 14px; font-family: var(--mono); font-size: 12px; color: var(--fg);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5); max-width: 90%;
+}
+.toast.success { border-color: var(--green-dim); color: var(--green); }
+.toast.warn { border-color: var(--yellow); color: var(--yellow); }
+.toast.error { border-color: var(--red); color: var(--red); }
+
+/* Modal */
+.modal-bg {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 200;
+  display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.modal-bg.show { display: flex; }
+.modal {
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 8px;
+  padding: 16px; max-width: 360px; width: 100%;
+}
+.modal h3 { font-family: var(--mono); font-size: 13px; color: var(--fg); margin-bottom: 8px; }
+.modal p { font-size: 13px; color: var(--fg-dim); margin-bottom: 16px; }
+.modal .row { display: flex; gap: 8px; }
+.modal .row .btn { flex: 1; }
+
+/* Empty state */
+.empty { padding: 40px 20px; text-align: center; color: var(--fg-faint); font-family: var(--mono); font-size: 12px; }
+
+/* Section divider */
+.divider { font-family: var(--mono); font-size: 10px; color: var(--fg-faint); text-transform: uppercase; letter-spacing: 1px; margin: 16px 0 8px; padding-left: 2px; }
+
+/* Sticky exec footer */
+.exec-active-banner {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  background: var(--accent-dim); color: #fff;
+  padding: 10px 14px; font-family: var(--mono); font-size: 12px;
+  display: none; align-items: center; justify-content: space-between;
+  z-index: 50; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+}
+.exec-active-banner.show { display: flex; }
+.exec-active-banner .timer { font-weight: 700; font-size: 14px; }
+
+/* Stats list rows */
+.kv {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 12px; border-bottom: 1px solid var(--border);
+  font-family: var(--mono); font-size: 12px;
+}
+.kv:last-child { border-bottom: none; }
+.kv .k { color: var(--fg-dim); }
+.kv .v { color: var(--fg); font-weight: 600; }
+.kv .v.accent { color: var(--accent); }
+.kv .v.green { color: var(--green); }
+
+/* Wakelock indicator */
+.wl-indicator { font-size: 10px; color: var(--fg-faint); margin-top: 6px; text-align: center; font-family: var(--mono); }
+.wl-indicator.on { color: var(--green); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <span class="dot"></span>
+      <span class="name">runctl</span>
+      <span class="ver mono">v1.0.0</span>
+      <span class="sep">::</span>
+      <span class="target mono" id="brandTarget">5K release candidate</span>
+    </div>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button data-tab="dashboard" class="active">dashboard</button>
+    <button data-tab="plan">training_plan</button>
+    <button data-tab="exec">exec</button>
+    <button data-tab="history">history</button>
+    <button data-tab="stats">stats</button>
+    <button data-tab="achv">achievements</button>
+  </nav>
+  <main>
+    <section id="view-dashboard" class="view active"></section>
+    <section id="view-plan" class="view"></section>
+    <section id="view-exec" class="view"></section>
+    <section id="view-history" class="view"></section>
+    <section id="view-stats" class="view"></section>
+    <section id="view-achv" class="view"></section>
+  </main>
+</div>
+
+<div id="execBanner" class="exec-active-banner">
+  <span>job running &middot; <span id="execBannerName">--</span></span>
+  <span class="timer mono" id="execBannerTimer">--:--</span>
+</div>
+
+<div class="toast-stack" id="toastStack"></div>
+
+<div class="modal-bg" id="modal">
+  <div class="modal">
+    <h3 id="modalTitle">confirm</h3>
+    <p id="modalBody">--</p>
+    <div class="row">
+      <button class="btn ghost" id="modalCancel">cancel</button>
+      <button class="btn danger" id="modalOk">confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* =========================================================
+ * runctl :: training plan executor
+ * Single-file PWA for guided couch-to-5k style execution.
+ * ========================================================= */
+
+/* ---------- Training plan (8 weeks, 3 jobs/week) ---------- */
+// Standard couch-to-5k progression. Phases use seconds.
+const WARMUP = { type: "warmup", name: "initialization", duration: 300 };
+const COOLDOWN = { type: "cooldown", name: "graceful_shutdown", duration: 300 };
+function run(s)  { return { type: "run",  name: "execution_phase", duration: s }; }
+function walk(s) { return { type: "walk", name: "recovery_phase", duration: s }; }
+function buildPhases(intervals) {
+  // intervals: [[runSec, walkSec], ...] but final walk replaced by cooldown.
+  const phases = [WARMUP];
+  intervals.forEach((iv) => {
+    if (iv[0] > 0) phases.push(run(iv[0]));
+    if (iv[1] > 0) phases.push(walk(iv[1]));
+  });
+  phases.push(COOLDOWN);
+  return phases;
+}
+function repeat(n, pair) { const a=[]; for (let i=0;i<n;i++) a.push(pair.slice()); return a; }
+
+const PROGRAM = [
+  { week: 1, label: "bootstrap", workouts: [
+    { day: "day_1", title: "60s_run / 90s_walk x8", intervals: repeat(8, [60, 90]) },
+    { day: "day_2", title: "60s_run / 90s_walk x8", intervals: repeat(8, [60, 90]) },
+    { day: "day_3", title: "60s_run / 90s_walk x8", intervals: repeat(8, [60, 90]) },
+  ]},
+  { week: 2, label: "scale_up", workouts: [
+    { day: "day_1", title: "90s_run / 120s_walk x6", intervals: repeat(6, [90, 120]) },
+    { day: "day_2", title: "90s_run / 120s_walk x6", intervals: repeat(6, [90, 120]) },
+    { day: "day_3", title: "90s_run / 120s_walk x6", intervals: repeat(6, [90, 120]) },
+  ]},
+  { week: 3, label: "iterate", workouts: [
+    { day: "day_1", title: "intervals_90/90/180/180", intervals: [[90,90],[180,180],[90,90],[180,180]] },
+    { day: "day_2", title: "intervals_90/90/180/180", intervals: [[90,90],[180,180],[90,90],[180,180]] },
+    { day: "day_3", title: "intervals_90/90/180/180", intervals: [[90,90],[180,180],[90,90],[180,180]] },
+  ]},
+  { week: 4, label: "milestone", workouts: [
+    { day: "day_1", title: "ladder_3-5-3-5", intervals: [[180,90],[300,150],[180,90],[300,0]] },
+    { day: "day_2", title: "ladder_3-5-3-5", intervals: [[180,90],[300,150],[180,90],[300,0]] },
+    { day: "day_3", title: "ladder_3-5-3-5", intervals: [[180,90],[300,150],[180,90],[300,0]] },
+  ]},
+  { week: 5, label: "endurance_a", workouts: [
+    { day: "day_1", title: "5/5/5_with_walk", intervals: [[300,180],[300,180],[300,0]] },
+    { day: "day_2", title: "8min_continuous", intervals: [[480,300],[480,0]] },
+    { day: "day_3", title: "20min_continuous", intervals: [[1200,0]] },
+  ]},
+  { week: 6, label: "endurance_b", workouts: [
+    { day: "day_1", title: "5/8/5_with_walk", intervals: [[300,180],[480,180],[300,0]] },
+    { day: "day_2", title: "10/10_with_walk", intervals: [[600,180],[600,0]] },
+    { day: "day_3", title: "25min_continuous", intervals: [[1500,0]] },
+  ]},
+  { week: 7, label: "stabilize", workouts: [
+    { day: "day_1", title: "25min_continuous", intervals: [[1500,0]] },
+    { day: "day_2", title: "25min_continuous", intervals: [[1500,0]] },
+    { day: "day_3", title: "25min_continuous", intervals: [[1500,0]] },
+  ]},
+  { week: 8, label: "release", workouts: [
+    { day: "day_1", title: "28min_continuous", intervals: [[1680,0]] },
+    { day: "day_2", title: "28min_continuous", intervals: [[1680,0]] },
+    { day: "day_3", title: "30min_continuous_RC", intervals: [[1800,0]] },
+  ]},
+];
+
+// Flatten + assign ids + phases + estimated duration.
+const JOBS = [];
+PROGRAM.forEach(wk => {
+  wk.workouts.forEach((w, di) => {
+    const phases = buildPhases(w.intervals);
+    const total = phases.reduce((a,p)=>a+p.duration,0);
+    const id = `w${String(wk.week).padStart(2,"0")}.${w.day}`;
+    JOBS.push({
+      id, week: wk.week, weekLabel: wk.label, day: w.day, dayIndex: di,
+      title: w.title, phases, estDuration: total
+    });
+  });
+});
+
+/* ---------- Storage ---------- */
+const STORAGE_KEY = "runctl::v1";
+const ACTIVE_KEY = "runctl::active::v1";
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaultState();
+    const s = JSON.parse(raw);
+    return Object.assign(defaultState(), s);
+  } catch (e) { return defaultState(); }
+}
+function defaultState() {
+  return {
+    completions: {},   // jobId -> { completedAt, actualDuration, runTime, walkTime, skippedPhases, version }
+    achievements: {},  // achvId -> unlockedAt
+    createdAt: Date.now(),
+  };
+}
+function saveState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  catch (e) { toast("storage write failed", "error"); }
+}
+function loadActive() {
+  try {
+    const raw = localStorage.getItem(ACTIVE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function saveActive() {
+  try {
+    if (active) localStorage.setItem(ACTIVE_KEY, JSON.stringify(active));
+    else localStorage.removeItem(ACTIVE_KEY);
+  } catch (e) {}
+}
+function clearActive() { active = null; saveActive(); }
+
+const state = loadState();
+let active = loadActive();
+
+/* ---------- Helpers ---------- */
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec/3600);
+  const m = Math.floor((sec%3600)/60);
+  const s = sec%60;
+  if (h>0) return `${h}h${String(m).padStart(2,"0")}m${String(s).padStart(2,"0")}s`;
+  return `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+}
+function fmtDurLong(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec/3600);
+  const m = Math.floor((sec%3600)/60);
+  const s = sec%60;
+  return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+}
+function fmtTs(ts) {
+  if (!ts) return "--";
+  const d = new Date(ts);
+  const pad = n => String(n).padStart(2,"0");
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function fmtDate(ts) {
+  if (!ts) return "--";
+  const d = new Date(ts);
+  const pad = n => String(n).padStart(2,"0");
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+}
+function phaseLabel(p) {
+  if (p.type === "warmup") return "init";
+  if (p.type === "cooldown") return "shutdown";
+  if (p.type === "run") return "exec";
+  if (p.type === "walk") return "recovery";
+  return p.type;
+}
+function phaseColorClass(p) {
+  if (p.type === "warmup") return "warmup";
+  if (p.type === "cooldown") return "cooldown";
+  if (p.type === "run") return "running";
+  if (p.type === "walk") return "recovery";
+  return "";
+}
+
+/* ---------- Toast ---------- */
+function toast(msg, kind) {
+  const el = document.createElement("div");
+  el.className = "toast" + (kind ? " " + kind : "");
+  el.textContent = msg;
+  document.getElementById("toastStack").appendChild(el);
+  setTimeout(()=>el.remove(), 2400);
+}
+
+/* ---------- Modal ---------- */
+function confirmModal(title, body, okLabel, okKind) {
+  return new Promise(resolve => {
+    const m = document.getElementById("modal");
+    document.getElementById("modalTitle").textContent = title;
+    document.getElementById("modalBody").textContent = body;
+    const ok = document.getElementById("modalOk");
+    const cancel = document.getElementById("modalCancel");
+    ok.textContent = okLabel || "confirm";
+    ok.className = "btn " + (okKind || "danger");
+    m.classList.add("show");
+    function done(v) {
+      m.classList.remove("show");
+      ok.removeEventListener("click", okH);
+      cancel.removeEventListener("click", cnH);
+      resolve(v);
+    }
+    function okH(){done(true);} function cnH(){done(false);}
+    ok.addEventListener("click", okH);
+    cancel.addEventListener("click", cnH);
+  });
+}
+
+/* =========================================================
+ * Tabs
+ * ========================================================= */
+const TABS = ["dashboard","plan","exec","history","stats","achv"];
+let activeTab = "dashboard";
+function setTab(t) {
+  if (!TABS.includes(t)) t = "dashboard";
+  activeTab = t;
+  document.querySelectorAll("nav.tabs button").forEach(b => {
+    b.classList.toggle("active", b.dataset.tab === t);
+  });
+  document.querySelectorAll("section.view").forEach(s => {
+    s.classList.toggle("active", s.id === "view-" + t);
+  });
+  renderActive();
+  window.scrollTo(0,0);
+}
+document.getElementById("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) setTab(b.dataset.tab);
+});
+
+/* =========================================================
+ * Execution engine
+ * ========================================================= *
+ * Active object schema:
+ * {
+ *   jobId, startedAt (ms epoch),
+ *   phaseIndex,
+ *   phaseStartedAt (ms epoch, when current phase began),
+ *   pausedAt (ms epoch or null),
+ *   pausedAccum (ms accumulated paused time within current phase),
+ *   skipped: [phaseIndex,...],
+ *   phaseLog: [{ index, type, plannedDuration, actualDuration, status }]
+ * }
+ *
+ * Time math always uses epoch deltas, so screen-lock or background
+ * doesn't drift. On wake we recompute remaining from wall clock.
+ */
+let tickHandle = null;
+let wakeLock = null;
+let lastBeepKey = "";
+
+function getJob(jobId) { return JOBS.find(j => j.id === jobId); }
+
+function startJob(jobId) {
+  const job = getJob(jobId);
+  if (!job) return;
+  active = {
+    jobId,
+    startedAt: Date.now(),
+    phaseIndex: 0,
+    phaseStartedAt: Date.now(),
+    pausedAt: null,
+    pausedAccum: 0,
+    skipped: [],
+    phaseLog: [],
+    logs: [],
+  };
+  pushLog("info", `bootstrap job ${jobId}`);
+  pushLog("info", `target duration ${fmtDur(job.estDuration)}`);
+  pushLog("info", `entering ${phaseLabel(job.phases[0])}_phase`);
+  saveActive();
+  acquireWakeLock();
+  setTab("exec");
+  startTick();
+}
+
+function pushLog(level, msg) {
+  if (!active) return;
+  active.logs = active.logs || [];
+  active.logs.push({ t: Date.now(), level, msg });
+  if (active.logs.length > 80) active.logs.shift();
+}
+
+function elapsedInCurrentPhase() {
+  if (!active) return 0;
+  const now = active.pausedAt || Date.now();
+  return Math.max(0, (now - active.phaseStartedAt - active.pausedAccum) / 1000);
+}
+
+function totalElapsed() {
+  if (!active) return 0;
+  const job = getJob(active.jobId);
+  // Sum completed phases' planned durations + (current phase elapsed).
+  let sum = 0;
+  for (let i = 0; i < active.phaseIndex; i++) {
+    const logEntry = active.phaseLog[i];
+    sum += logEntry ? logEntry.actualDuration : job.phases[i].duration;
+  }
+  sum += elapsedInCurrentPhase();
+  return sum;
+}
+
+function remainingInPhase() {
+  if (!active) return 0;
+  const job = getJob(active.jobId);
+  return Math.max(0, job.phases[active.phaseIndex].duration - elapsedInCurrentPhase());
+}
+
+function totalEstRemaining() {
+  if (!active) return 0;
+  const job = getJob(active.jobId);
+  let sum = remainingInPhase();
+  for (let i = active.phaseIndex + 1; i < job.phases.length; i++) sum += job.phases[i].duration;
+  return sum;
+}
+
+function isPaused() { return active && active.pausedAt != null; }
+
+function pauseJob() {
+  if (!active || isPaused()) return;
+  active.pausedAt = Date.now();
+  pushLog("warn", "job paused");
+  saveActive();
+  renderExec();
+}
+
+function resumeJob() {
+  if (!active || !isPaused()) return;
+  const delta = Date.now() - active.pausedAt;
+  active.pausedAccum += delta;
+  active.pausedAt = null;
+  pushLog("info", "job resumed");
+  saveActive();
+  renderExec();
+}
+
+function recordPhaseFinish(status) {
+  if (!active) return;
+  const job = getJob(active.jobId);
+  const ph = job.phases[active.phaseIndex];
+  const actual = elapsedInCurrentPhase();
+  active.phaseLog[active.phaseIndex] = {
+    index: active.phaseIndex,
+    type: ph.type,
+    plannedDuration: ph.duration,
+    actualDuration: actual,
+    status,
+  };
+}
+
+function advancePhase(forced) {
+  if (!active) return;
+  const job = getJob(active.jobId);
+  const status = forced ? "skipped" : "completed";
+  if (forced) active.skipped.push(active.phaseIndex);
+  recordPhaseFinish(status);
+  pushLog(forced ? "warn" : "ok", `${phaseLabel(job.phases[active.phaseIndex])}_phase ${status}`);
+  if (active.phaseIndex >= job.phases.length - 1) {
+    finishJob(false);
+    return;
+  }
+  active.phaseIndex++;
+  active.phaseStartedAt = Date.now();
+  active.pausedAccum = 0;
+  if (active.pausedAt) active.pausedAt = Date.now();
+  pushLog("info", `entering ${phaseLabel(job.phases[active.phaseIndex])}_phase`);
+  beep(job.phases[active.phaseIndex]);
+  saveActive();
+  renderExec();
+}
+
+function previousPhase() {
+  if (!active || active.phaseIndex === 0) return;
+  active.phaseLog.pop();
+  active.phaseIndex--;
+  active.phaseStartedAt = Date.now();
+  active.pausedAccum = 0;
+  if (active.pausedAt) active.pausedAt = Date.now();
+  pushLog("warn", "rewound to previous phase");
+  saveActive();
+  renderExec();
+}
+
+function skipPhase() { advancePhase(true); }
+
+function finishJob(aborted) {
+  if (!active) return;
+  const job = getJob(active.jobId);
+  if (!aborted) {
+    // Record current phase if not already.
+    if (!active.phaseLog[active.phaseIndex]) recordPhaseFinish("completed");
+    const runTime = active.phaseLog.filter(p=>p && p.type==="run").reduce((a,p)=>a+p.actualDuration,0);
+    const walkTime = active.phaseLog.filter(p=>p && p.type==="walk").reduce((a,p)=>a+p.actualDuration,0);
+    const actualDuration = active.phaseLog.reduce((a,p)=>a+(p?p.actualDuration:0),0);
+    state.completions[job.id] = {
+      jobId: job.id,
+      week: job.week,
+      title: job.title,
+      completedAt: Date.now(),
+      startedAt: active.startedAt,
+      actualDuration, runTime, walkTime,
+      skippedPhases: active.skipped.length,
+      version: 1,
+    };
+    pushLog("ok", `job ${job.id} succeeded`);
+    saveState();
+    checkAchievements();
+    toast(`job ${job.id} succeeded`, "success");
+  } else {
+    pushLog("err", `job ${job.id} terminated`);
+    toast(`job ${job.id} terminated`, "warn");
+  }
+  releaseWakeLock();
+  stopTick();
+  clearActive();
+  renderAll();
+}
+
+function restartJob() {
+  if (!active) return;
+  const id = active.jobId;
+  clearActive();
+  releaseWakeLock();
+  stopTick();
+  startJob(id);
+}
+
+/* ---------- Tick ---------- */
+function startTick() {
+  stopTick();
+  tickHandle = setInterval(tick, 250);
+  tick();
+}
+function stopTick() { if (tickHandle) { clearInterval(tickHandle); tickHandle = null; } }
+
+let lastSaveAt = 0;
+function tick() {
+  if (!active) return;
+  if (!isPaused() && remainingInPhase() <= 0) {
+    advancePhase(false);
+    return;
+  }
+  // Persist every 3s.
+  if (Date.now() - lastSaveAt > 3000) { saveActive(); lastSaveAt = Date.now(); }
+  // Cheap update: only the timer-ish numbers, not the whole layout.
+  updateExecTimers();
+  updateExecBanner();
+}
+
+/* ---------- Wake Lock ---------- */
+async function acquireWakeLock() {
+  if (!("wakeLock" in navigator)) return;
+  try { wakeLock = await navigator.wakeLock.request("screen"); }
+  catch(e) {}
+}
+function releaseWakeLock() {
+  if (wakeLock) { try { wakeLock.release(); } catch(e){} wakeLock = null; }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && active && !isPaused()) {
+    acquireWakeLock();
+    // Re-tick to catch up after backgrounded.
+    startTick();
+    renderExec();
+  }
+});
+
+/* ---------- Audio cue ---------- */
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){}
+  }
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+}
+function beep(phase) {
+  if (!audioCtx) return;
+  try {
+    const now = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.connect(g); g.connect(audioCtx.destination);
+    let freq = 440;
+    if (phase.type === "run") freq = 880;
+    else if (phase.type === "walk") freq = 523;
+    else if (phase.type === "cooldown") freq = 330;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.2, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+    o.start(now); o.stop(now + 0.45);
+  } catch(e){}
+}
+
+/* =========================================================
+ * Achievements
+ * ========================================================= */
+const ACHIEVEMENTS = [
+  { id: "first_deploy",     name: "first_deploy",      desc: "complete first job",            check: () => completedCount() >= 1 },
+  { id: "sprint_1_closed",  name: "sprint_1_closed",   desc: "finish week 1",                 check: () => weekDone(1) },
+  { id: "milestone",        name: "milestone_reached", desc: "finish week 4",                 check: () => weekDone(4) },
+  { id: "rc_5k",            name: "5k_release_candidate", desc: "finish week 8",              check: () => weekDone(8) },
+  { id: "no_rollbacks",     name: "no_rollbacks",      desc: "5 jobs with zero skipped phases", check: () => state ? Object.values(state.completions).filter(c=>c.skippedPhases===0).length >= 5 : false },
+  { id: "high_availability",name: "high_availability", desc: "3-job streak",                  check: () => currentStreak() >= 3 },
+  { id: "consistent",       name: "consistent_executor", desc: "7-job streak",                check: () => currentStreak() >= 7 },
+  { id: "production_ready", name: "production_ready",  desc: "complete all 24 jobs",          check: () => completedCount() >= JOBS.length },
+];
+function completedCount() { return Object.keys(state.completions).length; }
+function weekDone(w) {
+  return PROGRAM.find(p=>p.week===w).workouts.every(_w => {
+    const id = `w${String(w).padStart(2,"0")}.${_w.day}`;
+    return !!state.completions[id];
+  });
+}
+function currentStreak() {
+  // Count completed jobs in program order until first uncompleted.
+  let s = 0;
+  for (const j of JOBS) {
+    if (state.completions[j.id]) s++;
+    else break;
+  }
+  return s;
+}
+function longestStreak() {
+  let best = 0, cur = 0;
+  for (const j of JOBS) {
+    if (state.completions[j.id]) { cur++; best = Math.max(best, cur); }
+    else cur = 0;
+  }
+  return best;
+}
+function checkAchievements() {
+  let any = false;
+  ACHIEVEMENTS.forEach(a => {
+    if (!state.achievements[a.id] && a.check()) {
+      state.achievements[a.id] = Date.now();
+      toast(`unlocked :: ${a.name}`, "success");
+      any = true;
+    }
+  });
+  if (any) saveState();
+}
+
+/* =========================================================
+ * Renderers
+ * ========================================================= */
+function renderAll() {
+  renderActive();
+  updateExecBanner();
+}
+function renderActive() {
+  if (activeTab === "dashboard") renderDashboard();
+  else if (activeTab === "plan") renderPlan();
+  else if (activeTab === "exec") renderExec();
+  else if (activeTab === "history") renderHistory();
+  else if (activeTab === "stats") renderStats();
+  else if (activeTab === "achv") renderAchievements();
+}
+
+function nextScheduledJob() {
+  return JOBS.find(j => !state.completions[j.id]);
+}
+
+/* ---- Dashboard ---- */
+function renderDashboard() {
+  const v = document.getElementById("view-dashboard");
+  const done = completedCount();
+  const total = JOBS.length;
+  const pct = Math.round((done/total)*100);
+  const totalRuntime = Object.values(state.completions).reduce((a,c)=>a+c.actualDuration,0);
+  const next = nextScheduledJob();
+  const activeJob = active ? getJob(active.jobId) : null;
+
+  let activeBlock = "";
+  if (activeJob) {
+    activeBlock = `
+      <div class="card">
+        <div class="card-header">
+          <span class="title">active_job</span>
+          <span class="badge running">running</span>
+        </div>
+        <div class="card-body">
+          <div class="mono" style="font-size:13px;color:var(--fg)">${activeJob.id}</div>
+          <div class="mono" style="font-size:11px;color:var(--fg-dim);margin-top:2px">${activeJob.title}</div>
+          <div style="margin-top:10px">
+            <button class="btn primary block" onclick="setTab('exec')">resume_in_executor &gt;</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  const recent = Object.values(state.completions)
+    .sort((a,b)=>b.completedAt-a.completedAt).slice(0,3);
+
+  v.innerHTML = `
+    ${activeBlock}
+    <div class="card">
+      <div class="card-header">
+        <span class="title">program_status</span>
+        <span class="mono">${done}/${total}</span>
+      </div>
+      <div class="card-body">
+        <div class="bar thick"><div class="fill green" style="width:${pct}%"></div></div>
+        <div class="mono" style="font-size:11px;color:var(--fg-dim);margin-top:6px">completion ${pct}% &middot; ${total-done} pending</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="title">key_metrics</span></div>
+      <div class="card-body">
+        <div class="metrics">
+          <div class="metric"><div class="label">jobs_succeeded</div><div class="value green">${done}</div><div class="sub">of ${total}</div></div>
+          <div class="metric"><div class="label">total_runtime</div><div class="value accent">${fmtDur(totalRuntime)}</div><div class="sub">aggregate</div></div>
+          <div class="metric"><div class="label">current_streak</div><div class="value">${currentStreak()}</div><div class="sub">consecutive</div></div>
+          <div class="metric"><div class="label">completion_pct</div><div class="value yellow">${pct}%</div><div class="sub">program</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span class="title">scheduled_job</span>
+        <span class="badge scheduled">queued</span>
+      </div>
+      <div class="card-body">
+        ${next ? `
+          <div class="mono" style="font-size:11px;color:var(--fg-faint)">${next.id}</div>
+          <div style="font-size:14px;color:var(--fg);margin-top:2px;font-weight:500">${next.title}</div>
+          <div class="mono" style="font-size:11px;color:var(--fg-dim);margin-top:4px">est ${fmtDur(next.estDuration)} &middot; week ${next.week} :: ${next.weekLabel}</div>
+          <div style="margin-top:12px"><button class="btn primary block" onclick="onStartNextClick('${next.id}')">deploy &gt;_</button></div>
+        ` : `<div class="empty">all jobs succeeded :: 5K release shipped</div>`}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="title">recent_executions</span></div>
+      <div class="card-body tight">
+        ${recent.length ? recent.map(c => `
+          <div class="history-row">
+            <div class="left">
+              <div class="ts">${fmtTs(c.completedAt)}</div>
+              <div class="title">${c.jobId}</div>
+            </div>
+            <div class="right">
+              <div>${fmtDur(c.actualDuration)}</div>
+              <div style="color:var(--fg-faint);font-size:10px">w${c.week}</div>
+            </div>
+          </div>`).join("") : `<div class="empty">no executions yet</div>`}
+      </div>
+    </div>
+  `;
+}
+
+window.onStartNextClick = async function(jobId) {
+  ensureAudio();
+  if (active && active.jobId !== jobId) {
+    const ok = await confirmModal("override_active_job", `another job ${active.jobId} is running. terminate and start ${jobId}?`, "terminate", "danger");
+    if (!ok) return;
+    finishJob(true);
+  } else if (active && active.jobId === jobId) {
+    setTab("exec"); return;
+  }
+  if (state.completions[jobId]) {
+    const ok = await confirmModal("rerun_succeeded_job", `job ${jobId} already succeeded. rerun?`, "rerun", "primary");
+    if (!ok) return;
+  }
+  startJob(jobId);
+};
+
+/* ---- Plan / Pipeline ---- */
+const collapsedWeeks = (() => {
+  const next = nextScheduledJob();
+  const open = next ? next.week : 1;
+  const set = new Set();
+  PROGRAM.forEach(p => { if (p.week !== open) set.add(p.week); });
+  return set;
+})();
+function renderPlan() {
+  const v = document.getElementById("view-plan");
+  const html = PROGRAM.map(wk => {
+    const jobs = wk.workouts.map((w,i) => {
+      const id = `w${String(wk.week).padStart(2,"0")}.${w.day}`;
+      const job = JOBS.find(j=>j.id===id);
+      const c = state.completions[id];
+      const isActive = active && active.jobId === id;
+      let badge = `<span class="badge pending">not_started</span>`;
+      if (c) badge = `<span class="badge success">succeeded</span>`;
+      else if (isActive) badge = `<span class="badge running">running</span>`;
+      return `
+        <div class="job" onclick="onJobClick('${id}')">
+          <div class="info">
+            <div class="id">${id}</div>
+            <div class="title">${job.title}</div>
+            <div class="meta">est ${fmtDur(job.estDuration)} &middot; ${job.phases.length} phases${c ? ` &middot; actual ${fmtDur(c.actualDuration)}` : ""}</div>
+          </div>
+          <div class="right">${badge}</div>
+        </div>`;
+    }).join("");
+    const doneCount = wk.workouts.filter((w)=>state.completions[`w${String(wk.week).padStart(2,"0")}.${w.day}`]).length;
+    const pct = Math.round((doneCount/wk.workouts.length)*100);
+    const collapsed = collapsedWeeks.has(wk.week) ? " collapsed" : "";
+    return `
+      <div class="stage${collapsed}">
+        <div class="stage-header" onclick="toggleWeek(${wk.week})">
+          <div class="left">
+            <span class="chev">v</span>
+            <span class="week-num">stage_${String(wk.week).padStart(2,"0")}</span>
+            <span class="week-label">::${wk.label}</span>
+          </div>
+          <div class="right">
+            <span class="pct">${doneCount}/${wk.workouts.length} &middot; ${pct}%</span>
+          </div>
+        </div>
+        <div style="padding:0 12px"><div class="bar"><div class="fill green" style="width:${pct}%"></div></div></div>
+        <div class="stage-body">${jobs}</div>
+      </div>`;
+  }).join("");
+  v.innerHTML = `<div class="divider">deploy_pipeline :: 8 stages</div><div class="pipeline">${html}</div>`;
+}
+window.toggleWeek = function(w) {
+  if (collapsedWeeks.has(w)) collapsedWeeks.delete(w); else collapsedWeeks.add(w);
+  renderPlan();
+};
+window.onJobClick = async function(jobId) {
+  ensureAudio();
+  const c = state.completions[jobId];
+  if (active && active.jobId === jobId) { setTab("exec"); return; }
+  if (active) {
+    const ok = await confirmModal("active_job_running", `job ${active.jobId} active. resume it instead?`, "resume", "primary");
+    if (ok) { setTab("exec"); return; }
+    return;
+  }
+  if (c) {
+    const ok = await confirmModal("rerun_job", `${jobId} already succeeded. rerun?`, "rerun", "primary");
+    if (!ok) return;
+  }
+  startJob(jobId);
+};
+
+/* ---- Exec ---- */
+function renderExec() {
+  const v = document.getElementById("view-exec");
+  if (!active) {
+    const next = nextScheduledJob();
+    v.innerHTML = `
+      <div class="card">
+        <div class="card-header"><span class="title">executor</span><span class="badge pending">idle</span></div>
+        <div class="card-body">
+          <div class="empty" style="padding:20px 0">no_active_job</div>
+          ${next ? `
+            <div class="mono" style="font-size:11px;color:var(--fg-faint)">scheduled_next:</div>
+            <div style="font-size:14px;color:var(--fg);margin-top:4px;font-weight:500">${next.id}</div>
+            <div class="mono" style="font-size:11px;color:var(--fg-dim);margin-top:2px">${next.title} &middot; est ${fmtDur(next.estDuration)}</div>
+            <div style="margin-top:12px"><button class="btn primary block large" onclick="onStartNextClick('${next.id}')">deploy &gt;_</button></div>
+          ` : `<div style="margin-top:12px"><div class="mono" style="color:var(--green)">all jobs succeeded</div></div>`}
+        </div>
+      </div>`;
+    return;
+  }
+  const job = getJob(active.jobId);
+  const ph = job.phases[active.phaseIndex];
+  const next = job.phases[active.phaseIndex + 1];
+  const totalDur = job.estDuration;
+  const tElapsed = totalElapsed();
+  const tPct = Math.min(100, Math.round((tElapsed/totalDur)*100));
+  const eta = Date.now() + totalEstRemaining()*1000;
+
+  const phaseRows = job.phases.map((p,i) => {
+    let cls = "phase-row";
+    let statusBadge = `<span class="badge pending">pending</span>`;
+    if (i < active.phaseIndex) {
+      const log = active.phaseLog[i];
+      const skipped = log && log.status === "skipped";
+      cls += skipped ? " skipped" : " completed";
+      statusBadge = skipped ? `<span class="badge skipped">skipped</span>` : `<span class="badge success">done</span>`;
+    } else if (i === active.phaseIndex) {
+      cls += " active";
+      statusBadge = `<span class="badge running">running</span>`;
+    }
+    return `<div class="${cls}">
+      <span class="num">${String(i+1).padStart(2,"0")}</span>
+      <span class="name">${phaseLabel(p)}_${p.type}</span>
+      <span class="dur">${fmtDur(p.duration)}</span>
+      ${statusBadge}
+    </div>`;
+  }).join("");
+
+  v.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <span class="title">active_job :: ${job.id}</span>
+        <span class="badge ${isPaused() ? "skipped" : "running"}">${isPaused() ? "paused" : "running"}</span>
+      </div>
+      <div class="card-body">
+        <div class="exec-hero" style="margin-bottom:0">
+          <div class="exec-phase-name" id="execPhaseName">phase ${active.phaseIndex+1}/${job.phases.length} &middot; ${phaseLabel(ph)}_${ph.type}</div>
+          <div class="exec-timer ${phaseColorClass(ph)}" id="execTimer">${fmtDur(remainingInPhase())}</div>
+          <div class="exec-stats">
+            <div class="metric"><div class="label">elapsed</div><div class="value mono" id="execElapsed">${fmtDur(tElapsed)}</div></div>
+            <div class="metric"><div class="label">total_est</div><div class="value mono">${fmtDur(totalDur)}</div></div>
+            <div class="metric"><div class="label">eta</div><div class="value mono" id="execEta">${fmtTs(eta).split(" ")[1] || "--:--"}</div></div>
+          </div>
+          <div style="margin-top:10px"><div class="bar"><div class="fill" id="execBar" style="width:${tPct}%"></div></div></div>
+          <div class="mono" style="font-size:10px;color:var(--fg-faint);text-align:center;margin-top:6px" id="execNextLine">
+            next :: ${next ? phaseLabel(next)+"_"+next.type+" "+fmtDur(next.duration) : "graceful_shutdown"}
+          </div>
+          <div class="wl-indicator ${wakeLock?"on":""}" id="wlInd">${wakeLock?"screen wake_lock active":"screen may dim :: keep app foreground"}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="title">controls</span></div>
+      <div class="card-body">
+        <div class="exec-controls">
+          ${isPaused()
+            ? `<button class="btn primary large full" onclick="resumeJob()">resume</button>`
+            : `<button class="btn large full" onclick="pauseJob()">pause</button>`}
+          <button class="btn large" onclick="previousPhase()" ${active.phaseIndex===0?"disabled":""}>&lt; prev_phase</button>
+          <button class="btn large" onclick="skipPhase()">skip_phase &gt;</button>
+          <button class="btn success large" onclick="onFinishClick()">finish_job</button>
+          <button class="btn danger large" onclick="onAbortClick()">terminate</button>
+          <button class="btn ghost large full" onclick="onRestartClick()">restart_job</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="title">phases</span><span class="mono">${active.phaseIndex+1}/${job.phases.length}</span></div>
+      <div class="card-body tight">${phaseRows}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="title">runtime_logs</span><span class="mono">tail</span></div>
+      <div class="card-body">
+        <div class="logs" id="execLogs">${renderLogs()}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderLogs() {
+  if (!active || !active.logs) return "";
+  return active.logs.slice(-40).map(l => {
+    const d = new Date(l.t);
+    const pad = n => String(n).padStart(2,"0");
+    const ts = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    return `<div class="line"><span class="ts">${ts}</span> <span class="lvl-${l.level}">[${l.level.toUpperCase()}]</span> ${l.msg}</div>`;
+  }).join("");
+}
+
+function updateExecTimers() {
+  if (!active || activeTab !== "exec") return;
+  const t = document.getElementById("execTimer");
+  if (!t) return;
+  const job = getJob(active.jobId);
+  const ph = job.phases[active.phaseIndex];
+  t.textContent = fmtDur(remainingInPhase());
+  t.className = "exec-timer " + phaseColorClass(ph);
+  const elEl = document.getElementById("execElapsed");
+  if (elEl) elEl.textContent = fmtDur(totalElapsed());
+  const etaEl = document.getElementById("execEta");
+  if (etaEl) {
+    const eta = new Date(Date.now() + totalEstRemaining()*1000);
+    const pad = n => String(n).padStart(2,"0");
+    etaEl.textContent = `${pad(eta.getHours())}:${pad(eta.getMinutes())}`;
+  }
+  const bar = document.getElementById("execBar");
+  if (bar) bar.style.width = Math.min(100, (totalElapsed()/job.estDuration)*100) + "%";
+  const phName = document.getElementById("execPhaseName");
+  if (phName) phName.textContent = `phase ${active.phaseIndex+1}/${job.phases.length} :: ${phaseLabel(ph)}_${ph.type}`;
+  const wl = document.getElementById("wlInd");
+  if (wl) {
+    wl.className = "wl-indicator " + (wakeLock ? "on" : "");
+    wl.textContent = wakeLock ? "screen wake_lock active" : "screen may dim :: keep app foreground";
+  }
+  const logsEl = document.getElementById("execLogs");
+  if (logsEl) {
+    const want = renderLogs();
+    if (logsEl.dataset.last !== want) {
+      logsEl.innerHTML = want;
+      logsEl.dataset.last = want;
+      logsEl.scrollTop = logsEl.scrollHeight;
+    }
+  }
+}
+
+function updateExecBanner() {
+  const b = document.getElementById("execBanner");
+  if (!active || activeTab === "exec") { b.classList.remove("show"); return; }
+  const job = getJob(active.jobId);
+  document.getElementById("execBannerName").textContent = job.id;
+  document.getElementById("execBannerTimer").textContent = fmtDur(remainingInPhase());
+  b.classList.add("show");
+}
+
+window.onAbortClick = async function() {
+  const ok = await confirmModal("terminate_job", "abandon current job? phase progress will be lost.", "terminate", "danger");
+  if (ok) finishJob(true);
+};
+window.onFinishClick = async function() {
+  const ok = await confirmModal("finish_job_early", "mark job as succeeded based on phases completed so far?", "finish", "success");
+  if (ok) finishJob(false);
+};
+window.onRestartClick = async function() {
+  const ok = await confirmModal("restart_job", "restart this job from phase 1?", "restart", "primary");
+  if (ok) restartJob();
+};
+
+/* ---- History ---- */
+function renderHistory() {
+  const v = document.getElementById("view-history");
+  const list = Object.values(state.completions).sort((a,b)=>b.completedAt-a.completedAt);
+  v.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <span class="title">execution_history</span>
+        <span class="mono">${list.length} entries</span>
+      </div>
+      <div class="card-body tight">
+        ${list.length ? list.map(c => `
+          <div class="history-row">
+            <div class="left">
+              <div class="ts">${fmtTs(c.completedAt)}</div>
+              <div class="title">${c.jobId} &middot; ${c.title}</div>
+            </div>
+            <div class="right">
+              <div>${fmtDur(c.actualDuration)}</div>
+              <div style="color:var(--fg-faint);font-size:10px">w${c.week}${c.skippedPhases?` &middot; skip ${c.skippedPhases}`:""}</div>
+            </div>
+          </div>
+        `).join("") : `<div class="empty">no executions logged</div>`}
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="title">danger_zone</span></div>
+      <div class="card-body">
+        <button class="btn danger block" onclick="onResetClick()">reset_all_data</button>
+      </div>
+    </div>
+  `;
+}
+window.onResetClick = async function() {
+  const ok = await confirmModal("reset_all_data", "wipe all completions, achievements and active state. cannot be undone.", "wipe", "danger");
+  if (!ok) return;
+  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(ACTIVE_KEY);
+  Object.assign(state, defaultState());
+  active = null;
+  stopTick(); releaseWakeLock();
+  toast("storage wiped", "warn");
+  renderAll();
+};
+
+/* ---- Stats ---- */
+function renderStats() {
+  const v = document.getElementById("view-stats");
+  const cs = Object.values(state.completions);
+  const done = cs.length;
+  const total = JOBS.length;
+  const totalRun = cs.reduce((a,c)=>a+(c.runTime||0),0);
+  const totalWalk = cs.reduce((a,c)=>a+(c.walkTime||0),0);
+  const totalAll = cs.reduce((a,c)=>a+c.actualDuration,0);
+  const avg = done ? totalAll/done : 0;
+  const skippedPhases = cs.reduce((a,c)=>a+(c.skippedPhases||0),0);
+  const successRate = done ? Math.round(((done - cs.filter(c=>c.skippedPhases>0).length)/done)*100) : 0;
+  v.innerHTML = `
+    <div class="card">
+      <div class="card-header"><span class="title">developer_metrics</span></div>
+      <div class="card-body">
+        <div class="metrics" style="grid-template-columns:repeat(2,1fr)">
+          <div class="metric"><div class="label">total_jobs_executed</div><div class="value">${done}</div><div class="sub">of ${total}</div></div>
+          <div class="metric"><div class="label">success_rate</div><div class="value green">${successRate}%</div><div class="sub">no skips</div></div>
+          <div class="metric"><div class="label">current_streak</div><div class="value accent">${currentStreak()}</div><div class="sub">consecutive</div></div>
+          <div class="metric"><div class="label">longest_streak</div><div class="value">${longestStreak()}</div><div class="sub">best</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="title">runtime_breakdown</span></div>
+      <div class="card-body tight">
+        <div class="kv"><span class="k">total_runtime</span><span class="v accent mono">${fmtDurLong(totalAll)}</span></div>
+        <div class="kv"><span class="k">execution_phase_runtime</span><span class="v mono">${fmtDurLong(totalRun)}</span></div>
+        <div class="kv"><span class="k">recovery_phase_runtime</span><span class="v mono">${fmtDurLong(totalWalk)}</span></div>
+        <div class="kv"><span class="k">avg_job_duration</span><span class="v mono">${fmtDur(avg)}</span></div>
+        <div class="kv"><span class="k">skipped_phases_total</span><span class="v mono">${skippedPhases}</span></div>
+        <div class="kv"><span class="k">completion_pct</span><span class="v green mono">${Math.round((done/total)*100)}%</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><span class="title">weekly_completion</span></div>
+      <div class="card-body tight">
+        ${PROGRAM.map(wk => {
+          const dc = wk.workouts.filter(w=>state.completions[`w${String(wk.week).padStart(2,"0")}.${w.day}`]).length;
+          const pct = Math.round((dc/wk.workouts.length)*100);
+          return `
+            <div style="padding:8px 12px;border-bottom:1px solid var(--border)">
+              <div class="mono" style="display:flex;justify-content:space-between;font-size:11px;color:var(--fg-dim)">
+                <span>w${String(wk.week).padStart(2,"0")} :: ${wk.label}</span>
+                <span>${dc}/${wk.workouts.length} &middot; ${pct}%</span>
+              </div>
+              <div class="bar" style="margin-top:6px"><div class="fill green" style="width:${pct}%"></div></div>
+            </div>`;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
+/* ---- Achievements ---- */
+function renderAchievements() {
+  const v = document.getElementById("view-achv");
+  const unlocked = ACHIEVEMENTS.filter(a => state.achievements[a.id]).length;
+  v.innerHTML = `
+    <div class="card">
+      <div class="card-header"><span class="title">badges</span><span class="mono">${unlocked}/${ACHIEVEMENTS.length}</span></div>
+      <div class="card-body">
+        <div class="achievements">
+          ${ACHIEVEMENTS.map(a => {
+            const u = state.achievements[a.id];
+            return `<div class="achv ${u?"unlocked":"locked"}">
+              <div class="name">${u?"":"// "}${a.name}</div>
+              <div class="desc">${a.desc}</div>
+              ${u ? `<div class="mono" style="font-size:10px;color:var(--fg-faint);margin-top:4px">unlocked ${fmtDate(u)}</div>` : ""}
+            </div>`;
+          }).join("")}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* =========================================================
+ * Service Worker (installability + offline cache)
+ * ========================================================= */
+if ("serviceWorker" in navigator) {
+  // Build a self-contained SW that caches this very HTML file.
+  const swSrc = `
+    const CACHE = "runctl-v1";
+    self.addEventListener("install", e => {
+      e.waitUntil(caches.open(CACHE).then(c => c.addAll([self.registration.scope])).catch(()=>{}));
+      self.skipWaiting();
+    });
+    self.addEventListener("activate", e => {
+      e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))));
+      self.clients.claim();
+    });
+    self.addEventListener("fetch", e => {
+      const req = e.request;
+      if (req.method !== "GET") return;
+      e.respondWith(
+        caches.match(req).then(r => r || fetch(req).then(net => {
+          const copy = net.clone();
+          caches.open(CACHE).then(c => c.put(req, copy)).catch(()=>{});
+          return net;
+        }).catch(() => caches.match(self.registration.scope)))
+      );
+    });
+  `;
+  try {
+    const blob = new Blob([swSrc], { type: "text/javascript" });
+    const url = URL.createObjectURL(blob);
+    navigator.serviceWorker.register(url).catch(()=>{});
+  } catch(e) {}
+}
+
+/* =========================================================
+ * Bootstrap
+ * ========================================================= */
+function init() {
+  // If a stale active exists with no matching job, drop it.
+  if (active && !getJob(active.jobId)) clearActive();
+  // Resume tick if active session present.
+  if (active) {
+    acquireWakeLock();
+    startTick();
+    setTab("exec");
+  } else {
+    setTab("dashboard");
+  }
+  // Confirm before unload during active session.
+  window.addEventListener("beforeunload", e => {
+    if (active && !isPaused()) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+  // Re-render every 5s so banner timer/streaks stay fresh on idle tabs.
+  setInterval(() => { if (active && activeTab !== "exec") updateExecBanner(); }, 1000);
+  // Audio: unlock on first tap.
+  document.addEventListener("touchstart", ensureAudio, { once: true, passive: true });
+  document.addEventListener("click", ensureAudio, { once: true });
+}
+init();
+</script>
+</body>
+</html>
