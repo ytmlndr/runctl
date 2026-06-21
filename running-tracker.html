@@ -349,6 +349,7 @@ section.view.active { display: block; }
     <button data-tab="history">history</button>
     <button data-tab="stats">stats</button>
     <button data-tab="achv">achievements</button>
+    <button data-tab="staging">staging</button>
   </nav>
   <main>
     <section id="view-dashboard" class="view active"></section>
@@ -357,6 +358,7 @@ section.view.active { display: block; }
     <section id="view-history" class="view"></section>
     <section id="view-stats" class="view"></section>
     <section id="view-achv" class="view"></section>
+    <section id="view-staging" class="view"></section>
   </main>
 </div>
 
@@ -579,7 +581,7 @@ function confirmModal(title, body, okLabel, okKind) {
 /* =========================================================
  * Tabs
  * ========================================================= */
-const TABS = ["dashboard","plan","exec","history","stats","achv"];
+const TABS = ["dashboard","plan","exec","history","stats","achv","staging"];
 let activeTab = "dashboard";
 function setTab(t) {
   if (!TABS.includes(t)) t = "dashboard";
@@ -619,7 +621,12 @@ let tickHandle = null;
 let wakeLock = null;
 let lastBeepKey = "";
 
-function getJob(jobId) { return JOBS.find(j => j.id === jobId); }
+// Synthetic jobs created by the staging tab (not persisted, not in PROGRAM).
+const SYNTH_JOBS = {};
+function getJob(jobId) {
+  if (SYNTH_JOBS[jobId]) return SYNTH_JOBS[jobId];
+  return JOBS.find(j => j.id === jobId);
+}
 
 function startJob(jobId) {
   const job = getJob(jobId);
@@ -765,31 +772,37 @@ function skipPhase() { advancePhase(true); }
 function finishJob(aborted) {
   if (!active) return;
   const job = getJob(active.jobId);
+  const isSynthetic = !!(job && job.synthetic);
   if (!aborted) {
-    // Record current phase if not already.
     if (!active.phaseLog[active.phaseIndex]) recordPhaseFinish("completed");
-    const runTime = active.phaseLog.filter(p=>p && p.type==="run").reduce((a,p)=>a+p.actualDuration,0);
-    const walkTime = active.phaseLog.filter(p=>p && p.type==="walk").reduce((a,p)=>a+p.actualDuration,0);
-    const actualDuration = active.phaseLog.reduce((a,p)=>a+(p?p.actualDuration:0),0);
-    state.completions[job.id] = {
-      jobId: job.id,
-      week: job.week,
-      title: job.title,
-      completedAt: Date.now(),
-      startedAt: active.startedAt,
-      actualDuration, runTime, walkTime,
-      skippedPhases: active.skipped.length,
-      version: 1,
-    };
-    pushLog("ok", `job ${job.id} succeeded`);
-    saveState();
-    checkAchievements();
-    toast(`job ${job.id} succeeded`, "success");
+    if (!isSynthetic) {
+      const runTime = active.phaseLog.filter(p=>p && p.type==="run").reduce((a,p)=>a+p.actualDuration,0);
+      const walkTime = active.phaseLog.filter(p=>p && p.type==="walk").reduce((a,p)=>a+p.actualDuration,0);
+      const actualDuration = active.phaseLog.reduce((a,p)=>a+(p?p.actualDuration:0),0);
+      state.completions[job.id] = {
+        jobId: job.id,
+        week: job.week,
+        title: job.title,
+        completedAt: Date.now(),
+        startedAt: active.startedAt,
+        actualDuration, runTime, walkTime,
+        skippedPhases: active.skipped.length,
+        version: 1,
+      };
+      pushLog("ok", `job ${job.id} succeeded`);
+      saveState();
+      checkAchievements();
+      toast(`job ${job.id} succeeded`, "success");
+    } else {
+      pushLog("ok", `synthetic ${job.id} succeeded :: not persisted`);
+      toast(`synth ${job.id} succeeded`, "success");
+    }
     finishCue();
   } else {
     pushLog("err", `job ${job.id} terminated`);
     toast(`job ${job.id} terminated`, "warn");
   }
+  if (isSynthetic) delete SYNTH_JOBS[job.id];
   releaseWakeLock();
   stopTick();
   clearActive();
@@ -1067,6 +1080,7 @@ function renderActive() {
   else if (activeTab === "history") renderHistory();
   else if (activeTab === "stats") renderStats();
   else if (activeTab === "achv") renderAchievements();
+  else if (activeTab === "staging") renderStaging();
 }
 
 function nextScheduledJob() {
@@ -1518,6 +1532,288 @@ function renderStats() {
     </div>
   `;
 }
+
+/* ---- Staging / Test deploy ---- *
+ * Quick UI test surface:
+ *   - audio cue probes (per phase, countdown, halfway, finish)
+ *   - tts diagnostics
+ *   - synthetic job presets (very short durations) to walk full job UX in seconds
+ *   - optional speed multiplier to compress real PROGRAM jobs (e.g. 10x) for end-to-end smoke
+ */
+function renderStaging() {
+  const v = document.getElementById("view-staging");
+  const ttsAvail = "speechSynthesis" in window;
+  const ttsVoices = ttsAvail ? (window.speechSynthesis.getVoices() || []).length : 0;
+  const audioState = audioCtx ? audioCtx.state : "uninitialized";
+  const wakeAvail = "wakeLock" in navigator;
+  const swReg = "serviceWorker" in navigator;
+  const buildVer = "v1.1.0+audio";
+
+  v.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <span class="title">staging :: test_deploy</span>
+        <span class="badge running">env=test</span>
+      </div>
+      <div class="card-body">
+        <div class="mono" style="font-size:11px;color:var(--fg-dim);line-height:1.6">
+          rapid feedback loop for ui + audio changes.<br>
+          synthetic jobs run with short durations and skip persistence.<br>
+          completions, achievements, history :: untouched.
+        </div>
+      </div>
+    </div>
+
+    <div class="divider">audio_probes</div>
+    <div class="card">
+      <div class="card-header"><span class="title">phase_cues</span></div>
+      <div class="card-body">
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">
+          <button class="btn" onclick="probePhase('warmup')">warmup_cue</button>
+          <button class="btn" onclick="probePhase('run')">run_cue</button>
+          <button class="btn" onclick="probePhase('walk')">walk_cue</button>
+          <button class="btn" onclick="probePhase('cooldown')">cooldown_cue</button>
+          <button class="btn" onclick="probeCountdown()">countdown_3_2_1</button>
+          <button class="btn" onclick="probeHalfway()">halfway_cue</button>
+          <button class="btn" onclick="probeFinish()">finish_cue</button>
+          <button class="btn" onclick="probeTts()">tts_self_test</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="divider">synthetic_jobs</div>
+    <div class="card">
+      <div class="card-header"><span class="title">presets</span></div>
+      <div class="card-body">
+        <div class="mono" style="font-size:11px;color:var(--fg-dim);margin-bottom:10px">
+          short synthetic jobs to walk full executor in seconds.
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button class="btn primary block" onclick="deploySynth('micro')">deploy :: micro_3_phase &middot; ~25s</button>
+          <button class="btn primary block" onclick="deploySynth('intervals')">deploy :: intervals 5s_run/5s_walk x4 &middot; ~50s</button>
+          <button class="btn primary block" onclick="deploySynth('full')">deploy :: full_lifecycle (warmup+intervals+cooldown) &middot; ~60s</button>
+          <button class="btn primary block" onclick="deploySynth('halfway')">deploy :: halfway_probe (60s_run only) &middot; 60s</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="title">custom_synth</span></div>
+      <div class="card-body">
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <label class="mono" style="font-size:11px;color:var(--fg-dim)">warmup_seconds
+            <input id="cf_warm" type="number" min="0" value="3" style="width:100%;margin-top:4px;padding:8px;background:var(--bg-elev2);border:1px solid var(--border);border-radius:4px;font-family:var(--mono);color:var(--fg)">
+          </label>
+          <label class="mono" style="font-size:11px;color:var(--fg-dim)">run_seconds
+            <input id="cf_run" type="number" min="0" value="6" style="width:100%;margin-top:4px;padding:8px;background:var(--bg-elev2);border:1px solid var(--border);border-radius:4px;font-family:var(--mono);color:var(--fg)">
+          </label>
+          <label class="mono" style="font-size:11px;color:var(--fg-dim)">walk_seconds
+            <input id="cf_walk" type="number" min="0" value="6" style="width:100%;margin-top:4px;padding:8px;background:var(--bg-elev2);border:1px solid var(--border);border-radius:4px;font-family:var(--mono);color:var(--fg)">
+          </label>
+          <label class="mono" style="font-size:11px;color:var(--fg-dim)">repeats
+            <input id="cf_reps" type="number" min="1" value="3" style="width:100%;margin-top:4px;padding:8px;background:var(--bg-elev2);border:1px solid var(--border);border-radius:4px;font-family:var(--mono);color:var(--fg)">
+          </label>
+          <label class="mono" style="font-size:11px;color:var(--fg-dim)">cooldown_seconds
+            <input id="cf_cool" type="number" min="0" value="3" style="width:100%;margin-top:4px;padding:8px;background:var(--bg-elev2);border:1px solid var(--border);border-radius:4px;font-family:var(--mono);color:var(--fg)">
+          </label>
+          <button class="btn primary block large" onclick="deployCustomSynth()">deploy_custom &gt;_</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="divider">speed_run :: real_program</div>
+    <div class="card">
+      <div class="card-header"><span class="title">scaled_replay</span></div>
+      <div class="card-body">
+        <div class="mono" style="font-size:11px;color:var(--fg-dim);margin-bottom:10px">
+          run any real PROGRAM job with durations divided by N. result :: synthetic, not persisted.
+        </div>
+        <label class="mono" style="font-size:11px;color:var(--fg-dim)">scale_divisor (N)
+          <input id="cf_scale" type="number" min="2" value="20" style="width:100%;margin-top:4px;padding:8px;background:var(--bg-elev2);border:1px solid var(--border);border-radius:4px;font-family:var(--mono);color:var(--fg)">
+        </label>
+        <label class="mono" style="font-size:11px;color:var(--fg-dim);margin-top:8px;display:block">job_id
+          <select id="cf_jobsel" style="width:100%;margin-top:4px;padding:8px;background:var(--bg-elev2);border:1px solid var(--border);border-radius:4px;font-family:var(--mono);color:var(--fg)">
+            ${JOBS.map(j => `<option value="${j.id}">${j.id} :: ${j.title} (est ${fmtDur(j.estDuration)})</option>`).join("")}
+          </select>
+        </label>
+        <button class="btn primary block large" style="margin-top:10px" onclick="deployScaled()">deploy_scaled &gt;_</button>
+      </div>
+    </div>
+
+    <div class="divider">diagnostics</div>
+    <div class="card">
+      <div class="card-header"><span class="title">runtime_env</span></div>
+      <div class="card-body tight">
+        <div class="kv"><span class="k">build</span><span class="v mono">${buildVer}</span></div>
+        <div class="kv"><span class="k">audio_context</span><span class="v mono ${audioState==="running"?"green":""}">${audioState}</span></div>
+        <div class="kv"><span class="k">tts_supported</span><span class="v mono ${ttsAvail?"green":""}">${ttsAvail}</span></div>
+        <div class="kv"><span class="k">tts_voices_loaded</span><span class="v mono">${ttsVoices}</span></div>
+        <div class="kv"><span class="k">wake_lock_supported</span><span class="v mono ${wakeAvail?"green":""}">${wakeAvail}</span></div>
+        <div class="kv"><span class="k">wake_lock_active</span><span class="v mono ${wakeLock?"green":""}">${!!wakeLock}</span></div>
+        <div class="kv"><span class="k">service_worker</span><span class="v mono ${swReg?"green":""}">${swReg}</span></div>
+        <div class="kv"><span class="k">display_mode</span><span class="v mono">${displayMode()}</span></div>
+        <div class="kv"><span class="k">user_agent</span><span class="v mono" style="font-size:9px;text-align:right;max-width:60%;word-break:break-all">${(navigator.userAgent||"").slice(0,80)}</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="title">cache_ctl</span></div>
+      <div class="card-body">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <button class="btn" onclick="probeUnregisterSw()">unregister_sw</button>
+          <button class="btn" onclick="probeClearCaches()">clear_caches</button>
+          <button class="btn ghost block" style="grid-column:span 2" onclick="window.location.reload()">force_reload</button>
+        </div>
+        <div class="mono" style="font-size:10px;color:var(--fg-faint);margin-top:8px">
+          use after deploy :: forces fresh fetch of latest index.html.
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function displayMode() {
+  if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return "standalone (installed)";
+  if (window.matchMedia && window.matchMedia("(display-mode: fullscreen)").matches) return "fullscreen";
+  return "browser";
+}
+
+window.probePhase = function(type) {
+  ensureAudio();
+  const dur = type === "warmup" ? 300 : type === "cooldown" ? 300 : type === "run" ? 60 : 90;
+  announcePhase({ type, duration: dur });
+};
+window.probeCountdown = function() {
+  ensureAudio();
+  setTimeout(()=>tickBeep(1000), 0);
+  setTimeout(()=>tickBeep(1000), 700);
+  setTimeout(()=>tickBeep(1400), 1400);
+};
+window.probeHalfway = function() {
+  ensureAudio();
+  speak("Halfway. 30 seconds remaining.");
+};
+window.probeFinish = function() {
+  ensureAudio();
+  finishCue();
+};
+window.probeTts = function() {
+  ensureAudio();
+  speak("Text to speech online. Volume nominal. Mute Spotify if you can't hear me.");
+};
+
+window.probeUnregisterSw = async function() {
+  if (!("serviceWorker" in navigator)) return toast("sw not supported", "error");
+  const regs = await navigator.serviceWorker.getRegistrations();
+  for (const r of regs) await r.unregister();
+  toast(`unregistered ${regs.length} sw`, "warn");
+};
+window.probeClearCaches = async function() {
+  if (!("caches" in window)) return toast("caches api missing", "error");
+  const keys = await caches.keys();
+  for (const k of keys) await caches.delete(k);
+  toast(`cleared ${keys.length} caches`, "warn");
+};
+
+function makeSynthId() {
+  const n = Math.floor(performance.now()) % 100000;
+  return `synth.${String(n).padStart(5,"0")}`;
+}
+
+function registerSynthJob(title, phases) {
+  const id = makeSynthId();
+  const total = phases.reduce((a,p)=>a+p.duration,0);
+  SYNTH_JOBS[id] = {
+    id, week: 0, weekLabel: "staging", day: "synth", dayIndex: 0,
+    title, phases, estDuration: total, synthetic: true,
+  };
+  return id;
+}
+
+window.deploySynth = async function(preset) {
+  ensureAudio();
+  if (active) {
+    const ok = await confirmModal("override_active_job", `job ${active.jobId} active. terminate and run synth?`, "terminate", "danger");
+    if (!ok) return;
+    finishJob(true);
+  }
+  let phases, title;
+  if (preset === "micro") {
+    title = "micro_3_phase";
+    phases = [
+      { type: "warmup", name: "initialization", duration: 5 },
+      { type: "run", name: "execution_phase", duration: 8 },
+      { type: "cooldown", name: "graceful_shutdown", duration: 5 },
+    ];
+  } else if (preset === "intervals") {
+    title = "intervals_5r_5w_x4";
+    phases = [{ type: "warmup", name: "initialization", duration: 5 }];
+    for (let i=0;i<4;i++) {
+      phases.push({ type: "run", name: "execution_phase", duration: 5 });
+      phases.push({ type: "walk", name: "recovery_phase", duration: 5 });
+    }
+    phases.push({ type: "cooldown", name: "graceful_shutdown", duration: 5 });
+  } else if (preset === "full") {
+    title = "full_lifecycle_synth";
+    phases = [
+      { type: "warmup", name: "initialization", duration: 8 },
+      { type: "run", name: "execution_phase", duration: 10 },
+      { type: "walk", name: "recovery_phase", duration: 8 },
+      { type: "run", name: "execution_phase", duration: 12 },
+      { type: "walk", name: "recovery_phase", duration: 8 },
+      { type: "run", name: "execution_phase", duration: 10 },
+      { type: "cooldown", name: "graceful_shutdown", duration: 8 },
+    ];
+  } else if (preset === "halfway") {
+    title = "halfway_probe_60s_run";
+    phases = [{ type: "run", name: "execution_phase", duration: 60 }];
+  }
+  const id = registerSynthJob(title, phases);
+  startJob(id);
+};
+
+window.deployCustomSynth = async function() {
+  ensureAudio();
+  const warm = parseInt(document.getElementById("cf_warm").value, 10) || 0;
+  const r = parseInt(document.getElementById("cf_run").value, 10) || 0;
+  const w = parseInt(document.getElementById("cf_walk").value, 10) || 0;
+  const reps = parseInt(document.getElementById("cf_reps").value, 10) || 0;
+  const cool = parseInt(document.getElementById("cf_cool").value, 10) || 0;
+  const phases = [];
+  if (warm > 0) phases.push({ type: "warmup", name: "initialization", duration: warm });
+  for (let i=0;i<reps;i++) {
+    if (r > 0) phases.push({ type: "run", name: "execution_phase", duration: r });
+    if (w > 0) phases.push({ type: "walk", name: "recovery_phase", duration: w });
+  }
+  if (cool > 0) phases.push({ type: "cooldown", name: "graceful_shutdown", duration: cool });
+  if (!phases.length) return toast("no phases configured", "error");
+  if (active) {
+    const ok = await confirmModal("override_active_job", `terminate ${active.jobId} and run custom synth?`, "terminate", "danger");
+    if (!ok) return;
+    finishJob(true);
+  }
+  const id = registerSynthJob(`custom_${reps}x_${r}r_${w}w`, phases);
+  startJob(id);
+};
+
+window.deployScaled = async function() {
+  ensureAudio();
+  const n = Math.max(2, parseInt(document.getElementById("cf_scale").value, 10) || 10);
+  const jobId = document.getElementById("cf_jobsel").value;
+  const real = JOBS.find(j => j.id === jobId);
+  if (!real) return toast("job not found", "error");
+  const phases = real.phases.map(p => ({
+    type: p.type, name: p.name,
+    duration: Math.max(1, Math.round(p.duration / n)),
+  }));
+  if (active) {
+    const ok = await confirmModal("override_active_job", `terminate ${active.jobId} and run scaled synth?`, "terminate", "danger");
+    if (!ok) return;
+    finishJob(true);
+  }
+  const id = registerSynthJob(`${jobId}_scaled_1_${n}`, phases);
+  startJob(id);
+};
 
 /* ---- Achievements ---- */
 function renderAchievements() {
